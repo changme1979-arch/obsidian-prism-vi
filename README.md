@@ -2,13 +2,13 @@
 
 <img src="assets/logo.svg" width="96" height="96" alt="Obsidian Prism Logo" />
 
-# Obsidian Prism
+# Obsidian Prism (Bản Tiếng Việt)
 
-**A native optical UI suite for Google Antigravity**
+**Bộ giao diện quang học & chuyển động mượt mà cho Google Antigravity**
 
-**English (Current)** | [简体中文](./docs/README.zh-CN.md)
+**Tiếng Việt (Hiện tại)** | [English](./README.en.md) | [简体中文](./docs/README.zh-CN.md)
 
-Four dark & daylight themes · 2D Flat Periodic Model Picker (default) & 3D Mode · 512K context vial · Reasoning effort slider · Pixel companions · Custom Static / Video Wallpaper (Beta) · Chat Mode (Beta)
+4 giao diện Sáng & Tối · Bộ chọn mô hình 2D phẳng (mặc định) & Chế độ 3D · Ống đo ngữ cảnh 512K · Thanh trượt mức độ suy luận · Thú cưng Pixel · Hình nền Tĩnh / Video tùy chỉnh (Beta) · Chế độ Chat (Beta)
 
 [**Roadmap & Channel Registry**](./docs/ROADMAP.md) · [**Host Compatibility Matrix**](./docs/host-compat/matrix.md) · [**Changelog**](./CHANGELOG.md) · [**Releases**](https://github.com/RMvdesi/obsidian-prism/releases) · [**Discussions**](https://github.com/RMvdesi/obsidian-prism/discussions) · [**Issues**](https://github.com/RMvdesi/obsidian-prism/issues)
 
@@ -32,10 +32,11 @@ Four dark & daylight themes · 2D Flat Periodic Model Picker (default) & 3D Mode
 
 </div>
 
-> **Non-Affiliation & Trademark Disclaimer**
+> **Tuyên bố miễn trừ trách nhiệm & Thương hiệu**
 >
-> **Obsidian Prism is an independent open-source project and is not affiliated with or endorsed by Google LLC.**
-> References to “Antigravity” and “Google” are strictly for compatibility and descriptive purposes.
+> **Obsidian Prism là dự án mã nguồn mở độc lập, không liên kết và không được bảo trợ bởi Google LLC.**
+> Mọi tham chiếu đến “Antigravity” và “Google” chỉ nhằm mục đích mô tả và tương thích.
+> Bản fork này bổ sung đầy đủ **Tiếng Việt (`vi`)** cho toàn bộ giao diện plugin, bảng điều khiển, Telemetry Vial và Host UI.
 
 ---
 
