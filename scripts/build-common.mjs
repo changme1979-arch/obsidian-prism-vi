@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   INSTALL_MANIFEST_FILENAME,
   buildInstallManifest,
+  isPeriodic3dSourcePath,
   shouldExcludeSyncRelPath,
 } from '../src/platform/install-manifest.cjs';
 
@@ -16,6 +17,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
+const { createFreshInstallConfig } = require(path.join(ROOT_DIR, 'src', 'config', 'schema.cjs'));
 
 const VALIDATORS = { ...cdp.VALIDATORS };
 
@@ -26,11 +28,12 @@ function getStaticRuntimeChannels() {
   return (cdp.CHANNEL_REGISTRY || []).filter((ch) => ch && ch.staticRuntimePack);
 }
 
-function collectRegistryChannelFiles(channelId) {
+function collectRegistryChannelFiles(channelId, packed = new Set()) {
   const ch = typeof cdp.findChannel === 'function' ? cdp.findChannel(channelId) : null;
   if (!ch || !Array.isArray(ch.files)) return [];
   const entries = [];
   for (const rel of ch.files) {
+    if (packed.has(rel) || shouldExcludeSyncRelPath(rel)) continue;
     const abs = path.join(ROOT_DIR, ...rel.split('/'));
     if (!fs.existsSync(abs)) continue;
     try {
@@ -38,6 +41,7 @@ function collectRegistryChannelFiles(channelId) {
         name: rel,
         data: Buffer.from(cdp.minifyJs(fs.readFileSync(abs, 'utf8')), 'utf8'),
       });
+      packed.add(rel);
     } catch {}
   }
   return entries;
@@ -64,6 +68,14 @@ function createManifest() {
 function resolveActiveConfigFile(configPath) {
   if (configPath) return configPath;
   return path.join(ROOT_DIR, 'config.example.json');
+}
+
+function resolveActiveConfigPayload(configPath = null) {
+  if (Buffer.isBuffer(configPath)) return configPath;
+  if (typeof configPath === 'string' && configPath.trim()) {
+    return fs.readFileSync(path.resolve(configPath.trim()));
+  }
+  return Buffer.from(JSON.stringify(createFreshInstallConfig(), null, 2) + '\n', 'utf8');
 }
 
 // --- Pure Node PNG + Multi-Size ICO + Apple ICNS generator (4-Color Prismatic Star on Obsidian Badge) ---
@@ -204,10 +216,10 @@ function collectStaticRuntimeChannelEntries() {
   return entries;
 }
 
-function collectOptionalOffloadedRuntimeTopEntries() {
+function collectOptionalOffloadedRuntimeTopEntries(packed) {
   const entries = [];
   for (const ch of getStaticRuntimeChannels()) {
-    entries.push(...collectRegistryChannelFiles(ch.id));
+    entries.push(...collectRegistryChannelFiles(ch.id, packed));
   }
   entries.push(...collectStaticRuntimeChannelEntries());
   return entries;
@@ -226,17 +238,19 @@ function collectOptionalPeriodicPickerStubTopEntries() {
 
 function collectOptionalOmniTopEntries() {
   const entries = [];
+  // Multiple channels can depend on the same source file in a single payload.
+  const packed = new Set();
   for (const ch of cdp.CHANNEL_REGISTRY || []) {
     if (ch && ch.topLevelPack && !ch.staticRuntimePack) {
-      entries.push(...collectRegistryChannelFiles(ch.id));
+      entries.push(...collectRegistryChannelFiles(ch.id, packed));
     }
   }
   entries.push(...collectOptionalPeriodicPickerStubTopEntries());
-  entries.push(...collectOptionalOffloadedRuntimeTopEntries());
+  entries.push(...collectOptionalOffloadedRuntimeTopEntries(packed));
   return entries;
 }
 
-function collectNativePluginEntries(activeConfigFile) {
+function collectNativePluginEntries(activeConfigOrPath) {
   const entries = [];
   const seen = new Set();
   const pushEntry = (zipRel, fileBuf) => {
@@ -255,11 +269,17 @@ function collectNativePluginEntries(activeConfigFile) {
     } catch {}
   }
 
-  if (activeConfigFile && fs.existsSync(activeConfigFile)) {
-    try {
-      pushEntry('native-plugin/config.json', fs.readFileSync(activeConfigFile));
-    } catch {}
-  }
+  try {
+    let cfgBuf = null;
+    if (Buffer.isBuffer(activeConfigOrPath)) {
+      cfgBuf = activeConfigOrPath;
+    } else if (typeof activeConfigOrPath === 'string' && activeConfigOrPath.trim()) {
+      if (fs.existsSync(activeConfigOrPath)) cfgBuf = fs.readFileSync(activeConfigOrPath);
+    } else {
+      cfgBuf = resolveActiveConfigPayload(null);
+    }
+    if (cfgBuf) pushEntry('native-plugin/config.json', cfgBuf);
+  } catch {}
 
   const walkSubDir = (subRel) => {
     const absDir = path.join(ROOT_DIR, subRel);
@@ -332,6 +352,19 @@ function createInstallManifestPayload({
   };
 }
 
+// A prepared runtime file and its native-plugin source may have the same
+// relative path but different bytes. Each root must describe its own files.
+function assembleInstallerPayload(version, installEntries, pluginEntries) {
+  const install = createInstallManifestPayload({ version, installEntries });
+  const plugin = createInstallManifestPayload({ version, pluginEntries });
+  return [
+    ...installEntries,
+    { name: INSTALL_MANIFEST_FILENAME, data: install.buffer },
+    ...pluginEntries,
+    { name: `native-plugin/${INSTALL_MANIFEST_FILENAME}`, data: plugin.buffer },
+  ];
+}
+
 function buildMultiResIco(sizes = [16, 32, 48, 256]) {
   const pngs = sizes.map((s) => ({ size: s, data: renderPrismIconPng(s) }));
   const header = Buffer.alloc(6);
@@ -393,11 +426,13 @@ function buildIcns() {
 }
 
 function buildZip(entries) {
+  // The AGY archive also uses this writer. DLC ZIPs use bare payload names.
+  const shippable = entries.filter(({ name }) => !isPeriodic3dSourcePath(name.replace(/^native-plugin[/\\]/, '')));
   const localParts = [];
   const centralParts = [];
   let offset = 0;
 
-  for (const entry of entries) {
+  for (const entry of shippable) {
     const nameBuf = Buffer.from(entry.name.replace(/\\/g, '/'), 'utf8');
     const rawBuf = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data, 'utf8');
     const compBuf = zlib.deflateRawSync(rawBuf, { level: 9 });
@@ -446,8 +481,8 @@ function buildZip(entries) {
   eocd.writeUInt32LE(0x06054b50, 0);
   eocd.writeUInt16LE(0, 4);
   eocd.writeUInt16LE(0, 6);
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt16LE(shippable.length, 8);
+  eocd.writeUInt16LE(shippable.length, 10);
   eocd.writeUInt32LE(centralSize, 12);
   eocd.writeUInt32LE(offset, 16);
   eocd.writeUInt16LE(0, 20);
@@ -461,6 +496,7 @@ export {
   VALIDATORS,
   createManifest,
   resolveActiveConfigFile,
+  resolveActiveConfigPayload,
   collectOptionalOmniTopEntries,
   collectOptionalSidebarTopEntries,
   collectOptionalThoughtTopEntries,
@@ -471,6 +507,7 @@ export {
   collectStaticRuntimeChannelEntries,
   collectNativePluginEntries,
   createInstallManifestPayload,
+  assembleInstallerPayload,
   INSTALL_MANIFEST_FILENAME,
   renderPrismIconPng,
   buildMultiResIco,
